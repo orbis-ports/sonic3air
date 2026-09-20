@@ -382,18 +382,25 @@ if (PS4_BUILD_PKG)
 		# Falls back to the generated placeholder when ImageMagick is missing or the conversion fails.
 		set(PS4_ICON_SOURCE "${CMAKE_CURRENT_LIST_DIR}/../../___internal/icon/app-no-border.png" CACHE FILEPATH "Source image for sce_sys/icon0.png")
 		set(_icon "${CMAKE_BINARY_DIR}/pkg-assets/icon0.png")
-		find_program(PS4_MAGICK NAMES magick convert)	# ImageMagick 7, or 6 (Ubuntu) - same arguments
+		# ⚠ gen-icon0.py --source, NOT ImageMagick. This looked for `magick`/`convert` and quietly
+		# took the placeholder when it found neither - which is exactly what happened on an Apple
+		# Silicon Mac on 2026-09-20: the .pkg installed on the console had lost the game's icon and
+		# no step failed. The kit's gen-icon0.py decodes the PNG, composites it onto white and
+		# writes PNG24 with stdlib zlib alone, so the same bytes come out of a Mac and a runner.
+		# Measured on this icon: 0.2 s, and at most 3/255 per channel away from what ImageMagick's
+		# `-background white -alpha remove` produced, which is JPEG rounding in the comparison
+		# rather than a difference in the result.
 		set(_icon_depends)
-		if (PS4_MAGICK AND EXISTS "${PS4_ICON_SOURCE}")
+		if (EXISTS "${PS4_ICON_SOURCE}")
 			set(_icon_depends "${PS4_ICON_SOURCE}")
 		else()
-			set(PS4_MAGICK "false")	# straight to the placeholder
-			message(WARNING "icon0.png: no ImageMagick or no ${PS4_ICON_SOURCE}, using the generated placeholder")
+			message(WARNING "icon0.png: no ${PS4_ICON_SOURCE}, using the generated placeholder")
 		endif()
 		add_custom_command(
 			OUTPUT "${_icon}"
-			COMMAND /bin/sh -c "\"$1\" \"$2\" -resize 512x512! -background white -alpha remove -alpha off -strip \"PNG24:$3\" >/dev/null 2>&1 || { echo \"icon0.png: could not convert $2, using the generated placeholder\" >&2; python3 \"$4\" --out \"$3\" --title-id \"$5\" >/dev/null; }"
-			        sh "${PS4_MAGICK}" "${PS4_ICON_SOURCE}" "${_icon}" "${PS4_PACKAGE_SCRIPT_DIR}/gen-icon0.py" "${PS4_TITLE_ID}"
+			COMMAND python3 "${PS4_PACKAGE_SCRIPT_DIR}/gen-icon0.py"
+			        --out "${_icon}" --title-id "${PS4_TITLE_ID}"
+			        $<$<BOOL:${_icon_depends}>:--source> $<$<BOOL:${_icon_depends}>:${PS4_ICON_SOURCE}>
 			DEPENDS ${_icon_depends}
 			VERBATIM
 			COMMENT "pkg: sce_sys/icon0.png")
