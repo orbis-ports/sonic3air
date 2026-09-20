@@ -4,10 +4,11 @@
 #
 # Derived from ../_cmake/CMakeLists.txt. What differs, and why:
 #
-#   * SDL2 is NOT add_subdirectory()'d. SDL's own CMake does not know a CMAKE_SYSTEM_NAME of Generic
-#     with a FreeBSD triple and a musl libc; the target is assembled here from an explicit source list
-#     and configured by sdl/SDL_config_orbis.h (selected by include/SDL_config.h on __ORBIS__).
-#     Platform drivers are opt-in, see the PS4_SDL_ORBIS_* options below.
+#   * SDL2 is a PORTLIB, not a source tree. find_package(SDL2 CONFIG) resolves it out of
+#     ORBIS_PORTLIBS_DIR, which ps4-openorbis.cmake finds on its own; orbis-ports/SDL2 (branch
+#     orbis-2.32) builds it, owns the three orbis drivers, and its exported target brings Mesa's
+#     EGL/GLES/gallium archive group with it. See orbis-porting-kit/PORTLIBS.md for the two
+#     `cmake --install` lines that fill the prefix. framework/external/sdl/ is the HOST build's SDL.
 #   * No ImGui, Discord, curl, OxygenApp or server. No find_package(OpenGL/CURL/Threads), no stdc++fs:
 #     std::filesystem is in the SDK's libc++.a, pthreads are in its libc.a.
 #   * GL: there is no libGL.a. Desktop GL is reached through Mesa's EGL (platform orbis) + zink + RADV,
@@ -39,10 +40,6 @@ endif()
 
 # ---------------------------------------------------------------- options
 
-option(PS4_SDL_ORBIS_AUDIO    "SDL: build src/audio/orbis (SDL_AUDIO_DRIVER_ORBIS) instead of dummy audio only" OFF)
-option(PS4_SDL_ORBIS_JOYSTICK "SDL: build src/joystick/orbis (SDL_JOYSTICK_ORBIS) instead of the dummy joystick" OFF)
-option(PS4_SDL_ORBIS_VIDEO    "SDL: build src/video/orbis (SDL_VIDEO_DRIVER_ORBIS + EGL/GL/GLES2) instead of dummy video only" OFF)
-
 # "S3AR00001" was the planned id, but make-pkg.sh (and param.sfo) require 4 LETTERS + 5 digits
 set(PS4_TITLE_ID      "SAIR00001"      CACHE STRING "PS4 title id (AAAA00000: 4 letters, 5 digits)")
 set(PS4_TITLE         "Sonic 3 A.I.R." CACHE STRING "PS4 title shown on the home screen")
@@ -52,25 +49,50 @@ set(PS4_CONTENT_LABEL "SONIC3AIR"      CACHE STRING "content label, <=16 chars [
 # /app0/data/<name>. Empty: the package carries no game data and it has to be provided another way.
 set(PS4_DATA_DIR "" CACHE PATH "directory with enginedata.bin / gamedata.bin / audiodata.bin / scripts.bin to package")
 
-set(ORBIS_MESA_BUILD "$ENV{ORBIS_MESA_BUILD}" CACHE PATH "mesa-ps4 build-orbis directory (static archives)")
-set(ORBIS_MESA_SRC   "$ENV{ORBIS_MESA_DIR}"   CACHE PATH "mesa-ps4 source checkout (for include/)")
-
-message(STATUS "PS4_SDL_ORBIS_AUDIO    = ${PS4_SDL_ORBIS_AUDIO}")
-message(STATUS "PS4_SDL_ORBIS_JOYSTICK = ${PS4_SDL_ORBIS_JOYSTICK}")
-message(STATUS "PS4_SDL_ORBIS_VIDEO    = ${PS4_SDL_ORBIS_VIDEO}")
-message(STATUS "ORBIS_MESA_BUILD       = ${ORBIS_MESA_BUILD}")
-message(STATUS "ORBIS_MESA_SRC         = ${ORBIS_MESA_SRC}")
 message(STATUS "PS4_DATA_DIR           = ${PS4_DATA_DIR}")
 
-if (NOT EXISTS "${ORBIS_MESA_SRC}/include/EGL/egl.h")
-	message(FATAL_ERROR "No Mesa headers at ${ORBIS_MESA_SRC}/include - pass -DORBIS_MESA_SRC=<mesa-ps4 checkout>")
-endif()
-file(GLOB PS4_MESA_GALLIUM "${ORBIS_MESA_BUILD}/src/gallium/targets/dri/libgallium-*.a")
-set(PS4_MESA_RADV "${ORBIS_MESA_BUILD}/src/amd/vulkan/libvulkan_radeon.a")
-if (NOT PS4_MESA_GALLIUM OR NOT EXISTS "${PS4_MESA_RADV}" OR NOT EXISTS "${ORBIS_MESA_BUILD}/src/egl/libEGL.a")
-	message(FATAL_ERROR "No Mesa archives under ${ORBIS_MESA_BUILD} (libEGL.a, libgallium-*.a, libvulkan_radeon.a) - build mesa-ps4 with the OpenGL arm")
-endif()
-file(GLOB PS4_MESA_ZLIB "${ORBIS_MESA_BUILD}/subprojects/zlib-*/libz.a")
+
+# ---------------------------------------------------------------- portlibs: SDL2, and Mesa's headers
+#
+# Both packages live in ORBIS_PORTLIBS_DIR, which ps4-openorbis.cmake resolves without being told
+# (the SDK's portlibs/, a bundle's, or -DORBIS_PORTLIBS_DIR). So this file names no SDL source, no
+# Mesa build directory and no archive: PORTLIBS.md has the two `cmake --install` lines that fill the
+# prefix, and find_package(SDL2) refuses with a diagnosis if the Mesa half of it is missing - with
+# the orbis video driver compiled in, SDL_video.c's bootstrap array names ORBIS_bootstrap, so
+# reaching any SDL function at all reaches Mesa's EGL.
+find_package(SDL2 CONFIG REQUIRED)
+
+# ⚠ THE SWITCH MACROS ARE THE PACKAGE'S, SPELLED SDL_ORBIS_ENABLE_*, AND THIS PORT USED TO SPELL THEM
+# PS4_SDL_ORBIS_*. SDL_config_orbis.h is gated on them, so a translation unit of THIS GAME that
+# includes SDL.h without them gets SDL_VIDEO_DRIVER_ORBIS, SDL_AUDIO_DRIVER_ORBIS and
+# SDL_JOYSTICK_ORBIS all undefined: different declarations and different struct layouts from the ones
+# libSDL2.a was compiled from, no diagnostic at compile time, and a console that starts and shows
+# nothing. They arrive on every consumer of SDL2::SDL2 through INTERFACE_COMPILE_DEFINITIONS, which
+# is where EngineMain.cpp reads SDL_VIDEO_DRIVER_ORBIS and SDL_AUDIO_DRIVER_ORBIS from to decide
+# whether it has to ask SDL for the dummy drivers by name.
+#
+# Read off the imported target rather than out of a variable of ours, and printed, because a wrong
+# answer here is invisible in the build log otherwise.
+get_target_property(PS4_SDL_PORTLIB_DEFS SDL2::SDL2 INTERFACE_COMPILE_DEFINITIONS)
+message(STATUS "SDL2 portlib ${SDL2_VERSION}: ${PS4_SDL_PORTLIB_DEFS}")
+foreach(_sw AUDIO JOYSTICK VIDEO)
+	if (NOT "${PS4_SDL_PORTLIB_DEFS}" MATCHES "SDL_ORBIS_ENABLE_${_sw}=1")
+		# Not fatal: a portlib built with a driver off is a legal portlib, and it is what this
+		# port's own default used to produce. The engine then asks SDL for its dummy driver.
+		message(WARNING "the SDL2 portlib has no orbis ${_sw} driver in it, so this build has no "
+		                "${_sw}: rebuild it with -DSDL_ORBIS_${_sw}=ON (PORTLIBS.md)")
+	endif()
+endforeach()
+
+# Mesa's headers, for the GAME's own translation units - the archives are not named here, they reach
+# the link line through SDL2::SDL2, which carries OrbisMesa::GL. librmx's _glew/glew.c is compiled
+# with GLEW_EGL and includes EGL/egl.h itself, so the include path is this port's business even
+# though the linking is not.
+#
+# ⚠ AND OrbisMesa::GL MUST NOT BE LINKED A SECOND TIME HERE. It is one --start-group with
+# --whole-archive on a 36 MB ICD; a second pass over it is about a thousand duplicate-symbol errors
+# that read as a broken driver (PORTLIBS.md).
+find_package(OrbisMesa REQUIRED)
 
 
 set(CMAKE_CXX_STANDARD 17)
@@ -78,7 +100,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 get_filename_component(WORKSPACE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 set(PS4_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-set(SDL_DIR "${WORKSPACE_DIR}/framework/external/sdl/SDL2")
 
 add_compile_options(-Wno-unused-function -Wno-unused-command-line-argument)
 # Clang 22 against the SDK's libc++ 11 and a decade-old code base: keep the noise down so real errors
@@ -89,82 +110,10 @@ add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-declarations>
                     $<$<COMPILE_LANGUAGE:C>:-Wno-int-conversion>)
 
 # Mesa's include/ (GL, EGL, GLES2, KHR) goes AHEAD of the SDK's include directory, which carries
-# Piglet's EGL/GLES2 headers. -I is searched before every -isystem the toolchain file adds, so a
-# plain include_directories() is enough to win.
-include_directories(BEFORE "${ORBIS_MESA_SRC}/include")
-
-
-# ---------------------------------------------------------------- SDL2 (static, explicit source list)
-
-set(SDL_SRC_GLOBS
-	${SDL_DIR}/src/*.c
-	${SDL_DIR}/src/atomic/*.c
-	${SDL_DIR}/src/audio/*.c
-	${SDL_DIR}/src/audio/dummy/*.c
-	${SDL_DIR}/src/audio/disk/*.c
-	${SDL_DIR}/src/cpuinfo/*.c
-	${SDL_DIR}/src/dynapi/*.c
-	${SDL_DIR}/src/events/*.c
-	${SDL_DIR}/src/file/*.c
-	${SDL_DIR}/src/filesystem/dummy/*.c
-	${SDL_DIR}/src/haptic/*.c
-	${SDL_DIR}/src/haptic/dummy/*.c
-	${SDL_DIR}/src/hidapi/SDL_hidapi.c
-	${SDL_DIR}/src/joystick/*.c
-	${SDL_DIR}/src/libm/*.c
-	${SDL_DIR}/src/loadso/dummy/*.c
-	${SDL_DIR}/src/locale/*.c
-	${SDL_DIR}/src/locale/dummy/*.c
-	${SDL_DIR}/src/misc/*.c
-	${SDL_DIR}/src/misc/dummy/*.c
-	${SDL_DIR}/src/power/*.c
-	${SDL_DIR}/src/render/*.c
-	${SDL_DIR}/src/render/software/*.c
-	${SDL_DIR}/src/sensor/*.c
-	${SDL_DIR}/src/sensor/dummy/*.c
-	${SDL_DIR}/src/stdlib/*.c
-	${SDL_DIR}/src/thread/*.c
-	${SDL_DIR}/src/thread/pthread/SDL_syscond.c
-	${SDL_DIR}/src/thread/pthread/SDL_sysmutex.c
-	${SDL_DIR}/src/thread/pthread/SDL_systhread.c
-	${SDL_DIR}/src/thread/pthread/SDL_systls.c
-	# NOT pthread/SDL_syssem.c: the SDK's sem_* are FreeBSD ksem_* and fail on the console (EINVAL);
-	# the generic mutex+condvar semaphore is used instead (agent B, STATUS.md 2026-09-15).
-	${SDL_DIR}/src/thread/generic/SDL_syssem.c
-	${SDL_DIR}/src/timer/*.c
-	${SDL_DIR}/src/timer/unix/*.c
-	${SDL_DIR}/src/video/*.c
-	${SDL_DIR}/src/video/dummy/*.c
-	${SDL_DIR}/src/video/yuv2rgb/*.c)
-
-if (PS4_SDL_ORBIS_AUDIO)
-	list(APPEND SDL_SRC_GLOBS ${SDL_DIR}/src/audio/orbis/*.c)
-endif()
-if (PS4_SDL_ORBIS_JOYSTICK)
-	list(APPEND SDL_SRC_GLOBS ${SDL_DIR}/src/joystick/orbis/*.c)
-else()
-	list(APPEND SDL_SRC_GLOBS ${SDL_DIR}/src/joystick/dummy/*.c)
-endif()
-if (PS4_SDL_ORBIS_VIDEO)
-	list(APPEND SDL_SRC_GLOBS ${SDL_DIR}/src/video/orbis/*.c ${SDL_DIR}/src/render/opengles2/*.c)
-endif()
-
-file(GLOB SDL_SOURCES CONFIGURE_DEPENDS ${SDL_SRC_GLOBS})
-
-add_library(SDL2-static STATIC ${SDL_SOURCES})
-target_include_directories(SDL2-static
-	PUBLIC  "${PS4_DIR}/sdl" "${SDL_DIR}/include"
-	PRIVATE "${SDL_DIR}/src" "${SDL_DIR}/src/video/khronos")
-# The config header reads these, and they are PUBLIC so an engine TU including SDL.h sees the same
-# SDL_config as the library was built with.
-target_compile_definitions(SDL2-static PUBLIC
-	PS4_SDL_ORBIS_AUDIO=$<BOOL:${PS4_SDL_ORBIS_AUDIO}>
-	PS4_SDL_ORBIS_JOYSTICK=$<BOOL:${PS4_SDL_ORBIS_JOYSTICK}>
-	PS4_SDL_ORBIS_VIDEO=$<BOOL:${PS4_SDL_ORBIS_VIDEO}>)
-# SDL_dynapi.h cannot be switched off from the command line, but it honours "needs dlopen and there
-# is none" - which is exactly this platform.
-target_compile_definitions(SDL2-static PRIVATE DYNAPI_NEEDS_DLOPEN=1)
-target_compile_options(SDL2-static PRIVATE -Wno-declaration-after-statement)
+# Piglet's EGL/GLES2 headers of the same names. -I is searched before every -isystem the toolchain
+# file adds, so a plain include_directories() is enough to win. The path is the portlib's, which is
+# the include/ tree the installed libEGL.a was itself compiled from.
+include_directories(BEFORE "${OrbisMesa_INCLUDE_DIR}")
 
 
 # ---------------------------------------------------------------- zlib, ogg/vorbis, minizip
@@ -212,7 +161,7 @@ target_link_libraries(rmxbase zlibstatic)
 file(GLOB_RECURSE RMXMEDIA_SOURCES ${WORKSPACE_DIR}/librmx/source/rmxmedia/*.cpp
 								   ${WORKSPACE_DIR}/librmx/source/rmxmedia/_glew/*.c)
 add_library(rmxmedia STATIC ${RMXMEDIA_SOURCES})
-target_link_libraries(rmxmedia rmxbase SDL2-static)
+target_link_libraries(rmxmedia rmxbase SDL2::SDL2)
 # GLEW over EGL: glewGetProcAddress == eglGetProcAddress (see _glew/glew.c). glew.c does not include
 # rmxmedia_externals.h, so the switches have to be compile definitions and not only #defines there.
 target_compile_definitions(rmxmedia PUBLIC GLEW_EGL GLEW_STATIC)
@@ -243,10 +192,13 @@ target_link_libraries(oxygen minizip rmxmedia rmxext_oggvorbis lemonscript oxyge
 
 # ---------------------------------------------------------------- orbis-compat optional: log channel
 
-set(PS4_NETLOG_HOST "192.168.100.1" CACHE STRING "dev host that receives netlog datagrams")
-set(PS4_NETLOG_PORT "18194"         CACHE STRING "udp port scripts/ps4/logs.sh binds")
+# ⚠ THE ps4-netlog TARGET IS GONE FROM orbis-compat/optional AS OF 2026-09-20, with the two files
+# it built from: the log is a file on /data now and nothing here links -lSceNet for it. The UDP
+# host and port were configure-time knobs of that target and had nowhere left to go - the
+# equivalent is ORBIS_APP_LOG in /data/orbis-env.txt, set on the console. Without this removal the
+# configure step dies on "Cannot specify compile definitions for target ps4-netlog", whatever else
+# it is asked to do.
 add_subdirectory("${ORBIS_COMPAT_DIR}/optional" ps4-common)
-target_compile_definitions(ps4-netlog PRIVATE NETLOG_TAG="sonic3air")
 
 
 # ---------------------------------------------------------------- Sonic3AIR
@@ -299,25 +251,21 @@ set_source_files_properties(${PS4_ORBIS_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEAD
 
 target_link_libraries(Sonic3AIR oxygen ps4-app)
 
-# ⚠ THE MESA LINK LINE IS mesa-ps4's OWN (build-support/orbis/tools/gllinkprobe.sh), NOT A GUESS:
-#   * one group, RADV inside it - zink calls the ICD and the ICD's runtime calls back out;
-#   * --whole-archive on RADV - Mesa's dispatch tables reference entry points WEAKLY, and a weak
-#     undefined does not pull an archive member: without it the table slots are NULL on the console;
-#   * --allow-multiple-definition - libgallium carries its own copy of parts of the Vulkan runtime.
-# Passed as link OPTIONS (SHELL: keeps the group intact, and CMake never de-duplicates the repeated
-# --whole-archive flags there). lld resolves archives independently of their position on the line.
-set(PS4_MESA_LINK
-	"SHELL:-Wl,--allow-multiple-definition"
-	"SHELL:-Wl,--start-group ${ORBIS_MESA_BUILD}/src/egl/libEGL.a ${ORBIS_MESA_BUILD}/src/mesa/glapi/es2api/libGLESv2.a ${ORBIS_MESA_BUILD}/src/mesa/glapi/es1api/libGLESv1_CM.a ${PS4_MESA_GALLIUM} -Wl,--whole-archive ${PS4_MESA_RADV} -Wl,--no-whole-archive ${PS4_MESA_ZLIB} -Wl,--end-group")
-target_link_options(Sonic3AIR PRIVATE ${PS4_MESA_LINK})
+# ⚠ THE MESA ARCHIVE GROUP IS NOT WRITTEN OUT HERE ANY MORE, AND THAT IS THE WHOLE POINT OF THE
+# SWITCH. It used to be thirteen paths into ${ORBIS_MESA_BUILD} with --start-group,
+# --whole-archive on the ICD and --allow-multiple-definition, copied from
+# mesa-ps4's build-support/orbis/tools/gllinkprobe.sh. Every one of those reasons still holds; they
+# are now OrbisMesa::GL's INTERFACE_LINK_LIBRARIES, and SDL2::SDL2 appends that target to its own
+# link interface, so the group arrives here through rmxmedia without this file naming Mesa at all.
 # Records which archive member was extracted for which symbol; check-wchar-link.sh reads it (POST_BUILD).
 set(PS4_WHY_EXTRACT "${CMAKE_BINARY_DIR}/Sonic3AIR.why-extract.txt")
 target_link_options(Sonic3AIR PRIVATE "-Wl,--why-extract=${PS4_WHY_EXTRACT}")
 
-target_link_libraries(Sonic3AIR
-	-lSceGnmDriver -lSceVideoOut
-	-lScePad -lSceUserService -lSceAudioOut
-	-lSceSysmodule -lSceSystemService -lSceNet)
+# The import stubs that are this game's own. -lScePad, -lSceAudioOut, -lSceUserService,
+# -lSceSystemService, -lSceVideoOut and -lSceGnmDriver are NOT here: each SDL driver and Mesa's ICD
+# names the stub it needs in its own package, which is where a missing one can be diagnosed near the
+# code that needed it rather than at the final link of a title.
+target_link_libraries(Sonic3AIR -lSceSysmodule -lSceNet)
 
 
 # ---------------------------------------------------------------- eboot + pkg

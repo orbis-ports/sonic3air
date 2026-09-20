@@ -54,6 +54,10 @@ env:
   ORBIS_COMPAT_REF: ${{ github.event.inputs.orbis-compat-ref || 'eb62bbd9e6e64de0cfde278acc4338ba54dc14a8' }}
   MESA_RELEASE: ${{ github.event.inputs.mesa-release || 'orbis-mesa-a4fa6b57f8bd' }}
   OPENORBIS_SDK_TAG: v0.5.4
+  # The SDL2 portlib this game links, instead of the copy in framework/external/sdl (that one is the
+  # host build's). ⚠ A SHA, LIKE THE TWO ABOVE, AND THIS ONE IS orbis-2.32's TIP AT release-2.32.10-6:
+  # the branch has to exist on orbis-ports/SDL2 before this workflow can resolve it.
+  SDL2_REF: 03dcf512fe5bf3c8d0f5728e7129fc65985f26a0
 
 jobs:
   host-data:
@@ -190,12 +194,45 @@ jobs:
           name: sonic3air-ps4-data-${{ needs.host-data.outputs.sha8 }}
           path: ps4-data
 
-      # --sdl-orbis-all: SDL's orbis video (EGL/zink), audio and pad drivers - the configuration that runs on
-      # the console. Without it SDL uses dummy drivers and the game has no picture, sound or input.
+      # ⚠ THE PORTLIBS PREFIX, AND THE ORDER IS MESA FIRST. SDL2's own configure takes its EGL headers
+      # from the OrbisMesa package, and SDL2Config.cmake refuses to hand out a target at all when that
+      # package is not in the same prefix - with the orbis video driver compiled in, every executable
+      # that calls any SDL function needs Mesa's archive group (orbis-porting-kit/PORTLIBS.md).
+      # Which drivers are in libSDL2.a replaces the old --sdl-orbis-all flag: the configure step prints
+      # the three SDL_ORBIS_ENABLE_* values it got from the package and warns if one is 0.
+      - name: SDL2 checkout for the portlib
+        uses: actions/checkout@v4
+        with:
+          repository: orbis-ports/SDL2
+          ref: ${{ env.SDL2_REF }}
+          path: .sdl2-portlib
+
+      - name: Build the portlibs prefix
+        run: |
+          set -euo pipefail
+          prefix="${RUNNER_TEMP}/portlibs"
+          tc="${ORBIS_KIT_DIR}/cmake/ps4-openorbis.cmake"
+          cmake -S "${ORBIS_MESA_SRC}/build-support/orbis/portlib" -B "${RUNNER_TEMP}/b-mesa-portlib" \
+                -DCMAKE_TOOLCHAIN_FILE="$tc" -DCMAKE_INSTALL_PREFIX="$prefix" \
+                -DORBIS_MESA_BUILD="${ORBIS_MESA_BUILD}"
+          cmake --install "${RUNNER_TEMP}/b-mesa-portlib"
+          cmake -S .sdl2-portlib/orbis -B "${RUNNER_TEMP}/b-sdl2-portlib" \
+                -DCMAKE_TOOLCHAIN_FILE="$tc" -DCMAKE_INSTALL_PREFIX="$prefix" \
+                -DORBIS_PORTLIBS_DIR="$prefix"
+          cmake --build "${RUNNER_TEMP}/b-sdl2-portlib" -j "$(nproc)"
+          cmake --install "${RUNNER_TEMP}/b-sdl2-portlib"
+          # Assert on the artefacts, not on cmake's exit status.
+          for f in lib/libSDL2.a lib/cmake/SDL2/SDL2Config.cmake lib/libEGL.a \
+                   lib/cmake/OrbisMesa/OrbisMesaConfig.cmake; do
+            [ -s "$prefix/$f" ] || { echo "!! the portlibs prefix has no $f" >&2; exit 1; }
+          done
+          grep -c 'SDL_ORBIS_ENABLE_[A-Z]*=1' "$prefix/lib/pkgconfig/sdl2.pc" >/dev/null
+          echo "ORBIS_PORTLIBS_DIR=$prefix" >> "$GITHUB_ENV"
+
       - name: Compile + package
         run: |
           set -euo pipefail
-          Oxygen/sonic3air/build/_ps4/build.sh --sdl-orbis-all --data ps4-data \
+          Oxygen/sonic3air/build/_ps4/build.sh --data ps4-data \
             --work "${RUNNER_TEMP}/sonic3air-ps4" --jobs "$(nproc)"
           echo "PS4_OUT=${RUNNER_TEMP}/sonic3air-ps4/build/sonic3air" >> "$GITHUB_ENV"
           echo "PS4_BUILD=${RUNNER_TEMP}/sonic3air-ps4/build" >> "$GITHUB_ENV"

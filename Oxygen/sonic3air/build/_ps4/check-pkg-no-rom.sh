@@ -31,7 +31,10 @@ check_file() {	# <path>
   [[ -f "$1" ]] || return 0
   check_name "$1" "$1"
   local size
-  size="$(stat -L -c %s "$1")"
+  # ⚠ NOT stat -c ALONE: that is GNU stat, and a Mac answers "stat: illegal option -- c" - which
+  # failed the pkg step of a build whose eboot.bin was already correct. Same two-arm helper as the
+  # kit's orbis_size (orbis-env.sh): GNU first, then BSD.
+  size="$(stat -L -c %s "$1" 2>/dev/null || stat -L -f %z "$1")"
   if [[ "$size" == "$ROM_SIZE" ]]; then
     echo "!! check-pkg-no-rom: '$1' is exactly ${ROM_SIZE} bytes (S3&K ROM size) - a ROM must never be packaged" >&2
     bad=1

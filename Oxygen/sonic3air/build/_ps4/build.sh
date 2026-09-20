@@ -2,8 +2,7 @@
 # Cross-build Sonic 3 A.I.R. for the PlayStation 4 (OpenOrbis toolchain, Mesa zink/RADV for GL).
 #
 #   Oxygen/sonic3air/build/_ps4/build.sh [--work <dir>] [--jobs N] [--orbis-compat <dir>]
-#                                         [--data <dir>] [--sdl-orbis-audio] [--sdl-orbis-joystick]
-#                                         [--sdl-orbis-video] [--sdl-orbis-all] [--no-pkg] [--clean]
+#                                         [--portlibs <prefix>] [--data <dir>] [--no-pkg] [--clean]
 #                                         [--with-remaster [--remaster-bin <audioremaster.bin>]]
 #                                         [--mesa-bundle <dir>]
 #
@@ -28,22 +27,27 @@
 # The pkg is its own target (Sonic3AIR_pkg): it is rebuilt whenever eboot.bin, the file list, a packaged
 # file or the icon changes, and a second run with nothing changed does nothing.
 #
-# --sdl-orbis-* switch SDL's platform drivers on (agents B/C, phase F3). Default: SDL dummy drivers.
+# ⚠ SDL2 AND MESA COME OUT OF A PORTLIBS PREFIX, and the --sdl-orbis-* flags are gone with the
+# vendored SDL: which drivers are compiled in is now a property of the installed libSDL2.a, printed
+# by the configure step and warned about if one is missing. --portlibs <prefix> (or
+# ORBIS_PORTLIBS_DIR) points at it; the default is the one ps4-openorbis.cmake resolves,
+# $OO_PS4_TOOLCHAIN/portlibs. orbis-porting-kit/PORTLIBS.md has the two `cmake --install` lines that
+# fill it, from mesa-ps4/build-support/orbis/portlib and orbis-ports/SDL2/orbis.
 #
-# Mesa: a mesa-ps4 checkout with build-orbis/ (found by orbis-env.sh), or a release bundle
-# (orbis-ports/mesa-ps4 orbis-mesa-<sha>.tar.gz: include/ + build-orbis/src/...) given by --mesa-bundle <dir>
-# or by ORBIS_MESA_SRC + ORBIS_MESA_BUILD in the environment (what .github/actions/orbis-toolchain exports).
+# Mesa: the portlib above is what the GAME links. --mesa-bundle / ORBIS_MESA_SRC + ORBIS_MESA_BUILD
+# remain for building that portlib and for orbis-env.sh's own checks.
 # Release data without a ROM: make-host-data.sh --out <dir>, then --data <dir>.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 SRC="${ROOT}/Oxygen/sonic3air/build/_ps4"
 WORK="${HOME}/.cache/sonic3air-ps4"
-JOBS="$(nproc)"
+# ⚠ NOT nproc: it is GNU coreutils, a Mac does not have it, and this line runs BEFORE the
+# argument loop - so --jobs could not rescue it either, and build.sh exited 1 right here under
+# set -e with nothing printed. getconf is POSIX and answers the same number on a runner.
+JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 DATA_DIR=""
-SDL_AUDIO=OFF
-SDL_JOY=OFF
-SDL_VIDEO=OFF
+PORTLIBS="${ORBIS_PORTLIBS_DIR:-}"
 BUILD_PKG=ON
 CLEAN=0
 REMASTER=OFF
@@ -88,16 +92,13 @@ while [[ $# -gt 0 ]]; do
     --orbis-compat) ORBIS_COMPAT_DIR="$2"; shift 2 ;;
     --jobs) JOBS="$2"; shift 2 ;;
     --data) DATA_DIR="$(cd "$2" && pwd)"; shift 2 ;;
-    --sdl-orbis-audio) SDL_AUDIO=ON; shift ;;
-    --sdl-orbis-joystick) SDL_JOY=ON; shift ;;
-    --sdl-orbis-video) SDL_VIDEO=ON; shift ;;
-    --sdl-orbis-all) SDL_AUDIO=ON; SDL_JOY=ON; SDL_VIDEO=ON; shift ;;
+    --portlibs) PORTLIBS="$2"; shift 2 ;;
     --no-pkg) BUILD_PKG=OFF; shift ;;
     --with-remaster) REMASTER=ON; shift ;;
     --remaster-bin) REMASTER=ON; REMASTER_BIN="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; shift 2 ;;
     --mesa-bundle) MESA_BUNDLE_SRC="$(cd "$2" && pwd)"; MESA_BUNDLE_BUILD="${MESA_BUNDLE_SRC}/build-orbis"; shift 2 ;;
     --clean) CLEAN=1; shift ;;
-    -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -116,6 +117,30 @@ fi
 
 [[ -f "${ORBIS_COMPAT_DIR}/build/liborbis-compat.a" ]] || \
   orbis_die "no ${ORBIS_COMPAT_DIR}/build/liborbis-compat.a - build orbis-compat first (orbis-compat/build.sh)"
+
+# ⚠ THE PORTLIBS PREFIX IS CHECKED HERE RATHER THAN LEFT TO find_package, because CMake's refusal
+# names a package and this can name the two commands that produce it. The default is the one
+# ps4-openorbis.cmake resolves on its own, so nothing has to be passed on a machine set up this way.
+[[ -n "${PORTLIBS}" ]] || PORTLIBS="${OO_PS4_TOOLCHAIN}/portlibs"
+if [[ ! -f "${PORTLIBS}/lib/cmake/SDL2/SDL2Config.cmake" || ! -f "${PORTLIBS}/lib/libEGL.a" ]]; then
+  cat >&2 <<EOM
+!! the portlibs prefix ${PORTLIBS} has no SDL2 and Mesa package in it.
+   This game links SDL2 as a portlib since 2026-09-20 - the vendored copy under
+   framework/external/sdl/ is the HOST build's. Fill the prefix once:
+
+     cmake -S <mesa-ps4>/build-support/orbis/portlib -B build-mesa-portlib \\
+           -DCMAKE_TOOLCHAIN_FILE=\$ORBIS_KIT_DIR/cmake/ps4-openorbis.cmake \\
+           -DCMAKE_INSTALL_PREFIX=${PORTLIBS} && cmake --install build-mesa-portlib
+     cmake -S <orbis-ports/SDL2>/orbis -B build-sdl2-portlib \\
+           -DCMAKE_TOOLCHAIN_FILE=\$ORBIS_KIT_DIR/cmake/ps4-openorbis.cmake \\
+           -DCMAKE_INSTALL_PREFIX=${PORTLIBS} && cmake --build build-sdl2-portlib && cmake --install build-sdl2-portlib
+
+   Mesa first: SDL2's own configure takes its EGL headers from that package. See
+   orbis-porting-kit/PORTLIBS.md. Another prefix: --portlibs <dir> or ORBIS_PORTLIBS_DIR.
+EOM
+  exit 1
+fi
+export ORBIS_PORTLIBS_DIR="${PORTLIBS}"
 
 # PkgTool.Core links libssl.so.1.1 and refuses OpenSSL 3. make-pkg.sh probes /nix/store itself;
 # say up front whether it will find one, so a missing .pkg is not a surprise at the very end.
@@ -145,7 +170,7 @@ mkdir -p "${BUILD}"
 orbis_announce_driver
 orbis_note "orbis-compat: ${ORBIS_COMPAT_DIR}"
 orbis_note "mesa:         ${ORBIS_MESA_DIR} (${ORBIS_MESA_BUILD})"
-orbis_note "SDL orbis drivers: audio=${SDL_AUDIO} joystick=${SDL_JOY} video=${SDL_VIDEO}"
+orbis_note "portlibs:     ${PORTLIBS} (sdl2 $(sed -n 's/^Version: //p' "${PORTLIBS}/lib/pkgconfig/sdl2.pc" 2>/dev/null))"
 orbis_note "remastered soundtrack in pkg: ${REMASTER}${REMASTER_BIN:+ (${REMASTER_BIN})}"
 
 GEN=()
@@ -155,16 +180,12 @@ echo "== configuring ${BUILD}"
 cmake -S "${SRC}" -B "${BUILD}" "${GEN[@]}" \
       -DCMAKE_TOOLCHAIN_FILE="${ORBIS_CMAKE_TOOLCHAIN}" \
       -DORBIS_COMPAT_DIR="${ORBIS_COMPAT_DIR}" \
-      -DORBIS_MESA_BUILD="${ORBIS_MESA_BUILD}" \
-      -DORBIS_MESA_SRC="${ORBIS_MESA_DIR}" \
+      -DORBIS_PORTLIBS_DIR="${PORTLIBS}" \
       -DCMAKE_BUILD_TYPE=Release \
       -DPS4_BUILD_PKG="${BUILD_PKG}" \
       -DPS4_DATA_DIR="${DATA_DIR}" \
       -DPS4_PKG_REMASTERED_AUDIO="${REMASTER}" \
       -DPS4_REMASTER_BIN="${REMASTER_BIN}" \
-      -DPS4_SDL_ORBIS_AUDIO="${SDL_AUDIO}" \
-      -DPS4_SDL_ORBIS_JOYSTICK="${SDL_JOY}" \
-      -DPS4_SDL_ORBIS_VIDEO="${SDL_VIDEO}" \
       -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
 echo "== building"
@@ -177,8 +198,10 @@ OUT="${BUILD}/sonic3air"
 [[ -s "${OUT}/eboot.bin" ]]     || orbis_die "no eboot.bin at ${OUT}/eboot.bin (create-fself exits 0 on failure)"
 
 echo
-echo "ELF:   ${OUT}/Sonic3AIR.elf ($(stat -c %s "${OUT}/Sonic3AIR.elf") bytes)"
-echo "eboot: ${OUT}/eboot.bin ($(stat -c %s "${OUT}/eboot.bin") bytes)"
+# ⚠ NOT stat -c: that is GNU stat, and a Mac's stat refuses the option after a build that succeeded.
+_bytes() { wc -c <"$1" | tr -d ' '; }
+echo "ELF:   ${OUT}/Sonic3AIR.elf ($(_bytes "${OUT}/Sonic3AIR.elf") bytes)"
+echo "eboot: ${OUT}/eboot.bin ($(_bytes "${OUT}/eboot.bin") bytes)"
 PKG="$(ls -1 "${OUT}"/IV0000-*.pkg 2>/dev/null | head -n1 || true)"
 if [[ -n "${PKG}" ]]; then
   echo "pkg:   ${PKG} ($(du -h "${PKG}" | cut -f1))"

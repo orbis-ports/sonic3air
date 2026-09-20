@@ -53,8 +53,10 @@ void EngineMain::earlySetup()
 	SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
 
 #if defined(PLATFORM_PS4)
-	// SDL's dummy drivers are "demand only": without the orbis drivers (PS4_SDL_ORBIS_VIDEO / PS4_SDL_ORBIS_AUDIO
-	// build options) they have to be requested by name, or SDL video / audio initialization fails outright
+	// SDL's dummy drivers are "demand only": without the orbis drivers they have to be requested by name,
+	// or SDL video / audio initialization fails outright. The two macros below come from the SDL2 portlib's
+	// SDL_config_orbis.h, which gates them on SDL_ORBIS_ENABLE_VIDEO / SDL_ORBIS_ENABLE_AUDIO - definitions
+	// the package puts on this translation unit through SDL2::SDL2, so they agree with libSDL2.a
 	#if !defined(SDL_VIDEO_DRIVER_ORBIS)
 		SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
 	#endif
@@ -749,7 +751,7 @@ bool EngineMain::createWindow()
 	const EngineDelegateInterface::AppMetaData& appMetaData = mDelegate.getAppMetaData();
 
 #if defined(PLATFORM_PS4)
-	// Without the orbis SDL video driver (build option PS4_SDL_ORBIS_VIDEO=OFF) SDL runs its "dummy"
+	// Without the orbis SDL video driver (an SDL2 portlib built with -DSDL_ORBIS_VIDEO=OFF) SDL runs its "dummy"
 	// driver, which cannot create a GL context at all - and SDL_CreateWindow with SDL_WINDOW_OPENGL fails
 	// outright there. Fall back to the software renderer so the rest of the engine still boots headless.
 	{
