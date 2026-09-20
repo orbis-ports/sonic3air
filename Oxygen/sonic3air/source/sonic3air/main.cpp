@@ -20,7 +20,7 @@
 #endif
 
 #if defined(PLATFORM_PS4)
-	#include <ps4_app.h>			// orbis-compat optional/: UDP netlog + klog, termination policy
+	#include <ps4_app.h>			// orbis-compat optional/: klog + /data log file, termination policy
 	#include <orbis_paths.h>		// orbis_set_anchor_root
 	#include <orbis/SystemService.h>
 	#include "rmxbase/tools/PS4Stage.h"
@@ -148,7 +148,7 @@ namespace
 int main(int argc, char** argv)
 {
 #if defined(PLATFORM_PS4)
-	// Before anything else: the log channel (klog "alive" line + UDP netlog to the dev host)
+	// Before anything else: the log channel (klog "alive" line + /data/orbis-sonic3air.log)
 	ps4_app_init("sonic3air", PS4_APP_STAMP);
 	PS4_STAGE("app init (argc=%d)", argc);
 

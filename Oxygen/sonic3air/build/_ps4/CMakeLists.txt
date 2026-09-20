@@ -13,8 +13,8 @@
 #     std::filesystem is in the SDK's libc++.a, pthreads are in its libc.a.
 #   * GL: there is no libGL.a. Desktop GL is reached through Mesa's EGL (platform orbis) + zink + RADV,
 #     statically linked, and GLEW resolves every gl* entry point with eglGetProcAddress (GLEW_EGL).
-#   * The executable also carries orbis-compat's optional log channel (ps4_app.cpp, orbis_netlog.cpp)
-#     and the runtime corrections copied from RetroArch into orbis/.
+#   * The executable also carries orbis-compat's optional log channel (ps4_app.cpp - klog and a file
+#     on /data) and the runtime corrections copied from RetroArch into orbis/.
 #
 # The toolchain file (orbis-compat/cmake/ps4-openorbis.cmake) supplies the target triple, the include
 # order (libc++ -> orbis-compat -> SDK), -D__ORBIS__ -D__PS4__, the link script and liborbis-compat.a.
@@ -135,8 +135,7 @@ include_directories(${WORKSPACE_DIR}/Oxygen/lemonscript/source)
 include_directories(${WORKSPACE_DIR}/Oxygen/oxygenengine/source)
 include_directories(${WORKSPACE_DIR}/Oxygen/sonic3air/source)
 include_directories(${WORKSPACE_DIR}/Oxygen/sonic3air/source/external)
-# orbis-compat's headers are on every TU through the toolchain flags already; ps4_app.h and
-# orbis_netlog.h live in the same include/ directory.
+# orbis-compat's headers are on every TU through the toolchain flags already, ps4_app.h among them.
 
 file(GLOB OGGVORBIS_SOURCES ${WORKSPACE_DIR}/framework/external/ogg-vorbis/libogg/src/*.c
 							${WORKSPACE_DIR}/framework/external/ogg-vorbis/libvorbis/lib/*.c)

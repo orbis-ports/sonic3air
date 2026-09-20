@@ -229,7 +229,7 @@ namespace rmx
 		mRoot.endFrame();
 
 #if defined(PLATFORM_PS4)
-		// Boot / liveness markers for the console log (UDP netlog, see rmxbase/tools/PS4Stage.h)
+		// Boot / liveness markers for the console log (/data file, see rmxbase/tools/PS4Stage.h)
 		{
 			static uint32 ps4FrameCount = 0;
 			++ps4FrameCount;

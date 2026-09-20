@@ -9,9 +9,9 @@
 #pragma once
 
 // Boot stage markers for the PlayStation 4 port.
-//  -> Each marker is one netlog line "[sonic3air] S3AIR_STAGE <text>", received on the dev host by
-//     orbis-compat/scripts/ps4/logs.sh (UDP 18194). On a console without a working netlog the line
-//     goes to klog instead (ps4_app.cpp decides that).
+//  -> Each marker is one line "[sonic3air] S3AIR_STAGE <text>" in /data/orbis-sonic3air.log, which
+//     orbis-porting-kit/scripts/ps4/logs.sh fetches off the console. It was a UDP datagram to the dev
+//     host until 2026-09-20; a file needs no listener running and no second machine on the network.
 //  -> On every other platform the macro compiles to nothing (and PS4FrameTelemetry does not exist).
 //  -> Include this after "rmxbase.h" (it needs PLATFORM_PS4 to be decided already).
 
@@ -22,8 +22,9 @@
 	#define PS4_STAGE(fmt, ...)		ps4_log("S3AIR_STAGE " fmt, ##__VA_ARGS__)
 
 	// Frame-time telemetry for the console (stutter hunt).
-	//  -> Everything is accumulated per frame without any output; one netlog line (UDP only, ps4_log_frame)
-	//     every REPORT_FRAMES presents. Never log per frame: klog costs 8-15 ms a line on this console.
+	//  -> Everything is accumulated per frame without any output; one line to the /data file
+	//     (ps4_log_frame, never klog) every REPORT_FRAMES presents. Never log per frame: klog costs
+	//     8-15 ms of blocked calling thread a line on this console, measured, and a frame is 16.7 ms.
 	//  -> Main thread only (Application::render and the renderer it calls), so no synchronization.
 	struct PS4FrameTelemetry
 	{

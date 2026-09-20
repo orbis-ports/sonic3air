@@ -16,7 +16,7 @@
 #elif defined(PLATFORM_VITA)
 	#include <psp2/kernel/clib.h>
 #elif defined(PLATFORM_PS4)
-	#include <ps4_app.h>	// orbis-compat optional/ps4_app.cpp: UDP netlog, klog fallback
+	#include <ps4_app.h>	// orbis-compat optional/ps4_app.cpp: a file on /data, klog for fatal lines
 #endif
 
 #include <chrono>
@@ -104,7 +104,8 @@ namespace rmx
 		}
 	#elif defined(PLATFORM_PS4)
 		{
-			// UDP only (klog only if netlog is down), so this is safe in the main loop as well
+			// The /data file only, never klog, so this is safe in the main loop as well: klog costs
+			// 8-15 ms of blocked calling thread per line on this console and a frame is 16.7 ms
 			const char* level = (logLevel == LogLevel::ERROR) ? "ERROR " : (logLevel == LogLevel::WARNING) ? "WARN " : "";
 			ps4_log_frame("%s%s", level, string.c_str());
 		}
