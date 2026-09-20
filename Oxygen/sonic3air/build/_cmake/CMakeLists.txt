@@ -202,7 +202,15 @@ if (NOT CMAKE_VERSION VERSION_LESS "3.16.0")
 	target_precompile_headers(rmxbase PRIVATE ${WORKSPACE_DIR}/librmx/source/rmxbase.h)
 endif()
 
-target_link_libraries(rmxbase stdc++fs)
+# ⚠ NOT ON APPLE, WHERE THE LIBRARY DOES NOT EXIST. std::filesystem lives in libstdc++'s separate
+# libstdc++fs until GCC 9; libc++ has carried it in the main library since LLVM 9, so a Mac has no
+# such file and the link ends with "ld: library 'stdc++fs' not found" after building all 682
+# objects. This matters here and not upstream because the PS4 port makes the host tool a BUILD
+# STEP - make-host-data.sh runs it to produce scripts.bin and the three data packages - so the
+# machine that cross-compiles the console package has to be able to build it too.
+if (NOT APPLE)
+	target_link_libraries(rmxbase stdc++fs)
+endif()
 target_link_libraries(rmxbase zlibstatic)
 
 
@@ -294,7 +302,9 @@ if (USE_IMGUI)
 endif()
 target_link_libraries(oxygen oxygen_netcore)
 
-if (UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64)")
+# ⚠ AND APPLE IS UNIX AND arm64, AND HAS NO libatomic. The condition was written for a Raspberry
+# Pi and an Apple Silicon Mac answers it as well; clang on Darwin lowers the same atomics inline.
+if (UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64)")
 	target_link_libraries(oxygen atomic)	# Needed when building on Raspberry Pi
 endif()
 
