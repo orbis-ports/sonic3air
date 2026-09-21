@@ -9,8 +9,8 @@
 # packages title SAIR00002 beside the ps4-support build's SAIR00001.
 #
 # --data <dir> packages release data (enginedata.bin, gamedata.bin, audiodata.bin, metadata.json,
-# scripts.bin) from make-host-data.sh; without it the package carries the repository's unpacked data
-# and scripts. The ROM is never packaged (check-pkg-no-rom.sh fails the pkg step on anything ROM-like).
+# scripts.bin) from make-host-data.sh; orbsdk defaults to ~/.cache/sonic3air-hostdata-out, which is
+# what the ps4-support build packages. The ROM is never packaged (check-pkg-no-rom.sh fails the pkg step on anything ROM-like).
 # The remastered soundtrack is packaged only with --with-remaster; the game also loads it from
 # /data/sonic3air/audioremaster.bin.
 #
