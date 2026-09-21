@@ -1,23 +1,22 @@
-# Sonic 3 A.I.R. - PlayStation 4 (OpenOrbis) build.
+# Sonic 3 A.I.R. - PlayStation 4 build on orbsdk.
 #
-#   Oxygen/sonic3air/build/_ps4/build.sh        <- use this; it passes the toolchain and the paths
+#   Oxygen/sonic3air/build/_ps4/build.sh        <- use this; orbsdk's tests/sonic3air/build.sh drives it
 #
 # Derived from ../_cmake/CMakeLists.txt. What differs, and why:
 #
-#   * SDL2 is a PORTLIB, not a source tree. find_package(SDL2 CONFIG) resolves it out of
-#     ORBIS_PORTLIBS_DIR, which ps4-openorbis.cmake finds on its own; orbis-ports/SDL2 (branch
-#     orbis-2.32) builds it, owns the three orbis drivers, and its exported target brings Mesa's
-#     EGL/GLES/gallium archive group with it. See orbis-porting-kit/PORTLIBS.md for the two
-#     `cmake --install` lines that fill the prefix. framework/external/sdl/ is the HOST build's SDL.
+#   * SDL2 is a PORTLIB, not a source tree. find_package(SDL2 CONFIG) resolves it out of orbsdk's
+#     portlibs prefix (tools/orbis-portlib.sh build sdl2); orbis-ports/SDL2 (branch orbsdk) owns the
+#     three orbis drivers, and its exported target brings Mesa's EGL/GLES/gallium archive group with
+#     it. framework/external/sdl/ is the HOST build's SDL.
 #   * No ImGui, Discord, curl, OxygenApp or server. No find_package(OpenGL/CURL/Threads), no stdc++fs:
-#     std::filesystem is in the SDK's libc++.a, pthreads are in its libc.a.
+#     std::filesystem is in orbsdk's libc++.a, pthreads are in the SDK's libc.a.
 #   * GL: there is no libGL.a. Desktop GL is reached through Mesa's EGL (platform orbis) + zink + RADV,
 #     statically linked, and GLEW resolves every gl* entry point with eglGetProcAddress (GLEW_EGL).
-#   * The executable also carries orbis-compat's optional log channel (ps4_app.cpp - klog and a file
-#     on /data) and the runtime corrections copied from RetroArch into orbis/.
+#   * The executable also carries orbsdk's log channel (runtime/ps4-app: klog and a file on /data)
+#     and the two objects in orbis/.
 #
-# The toolchain file (orbis-compat/cmake/ps4-openorbis.cmake) supplies the target triple, the include
-# order (libc++ -> orbis-compat -> SDK), -D__ORBIS__ -D__PS4__, the link script and liborbis-compat.a.
+# orbsdk's cmake/orbsdk.cmake supplies the target triple, the sysroot, -D__ORBIS__ -D__PS4__, the
+# link script and orbsdk's runtime.
 
 cmake_minimum_required(VERSION 3.16)
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
@@ -29,13 +28,11 @@ endif()
 project(Sonic3AIR_PS4 C CXX)
 
 if (NOT PS4)
-	message(FATAL_ERROR "This CMakeLists.txt builds only with orbis-compat/cmake/ps4-openorbis.cmake - use build.sh")
+	message(FATAL_ERROR "This CMakeLists.txt builds only with orbsdk's cmake/orbsdk.cmake - use build.sh")
 endif()
 
 # The one check that cannot live in the toolchain file (it needs a working compiler).
-if (COMMAND orbis_compat_verify)
-	orbis_compat_verify()
-endif()
+orbsdk_verify()
 
 
 # ---------------------------------------------------------------- options
@@ -54,10 +51,9 @@ message(STATUS "PS4_DATA_DIR           = ${PS4_DATA_DIR}")
 
 # ---------------------------------------------------------------- portlibs: SDL2, and Mesa's headers
 #
-# Both packages live in ORBIS_PORTLIBS_DIR, which ps4-openorbis.cmake resolves without being told
-# (the SDK's portlibs/, a bundle's, or -DORBIS_PORTLIBS_DIR). So this file names no SDL source, no
-# Mesa build directory and no archive: PORTLIBS.md has the two `cmake --install` lines that fill the
-# prefix, and find_package(SDL2) refuses with a diagnosis if the Mesa half of it is missing - with
+# Both packages live in orbsdk's portlibs prefix, which cmake/orbsdk.cmake puts on the search path.
+# So this file names no SDL source, no Mesa build directory and no archive: tools/orbis-portlib.sh
+# build sdl2 fills the prefix, and find_package(SDL2) refuses with a diagnosis if the Mesa half of it is missing - with
 # the orbis video driver compiled in, SDL_video.c's bootstrap array names ORBIS_bootstrap, so
 # reaching any SDL function at all reaches Mesa's EGL.
 find_package(SDL2 CONFIG REQUIRED)
@@ -80,7 +76,7 @@ foreach(_sw AUDIO JOYSTICK VIDEO)
 		# Not fatal: a portlib built with a driver off is a legal portlib, and it is what this
 		# port's own default used to produce. The engine then asks SDL for its dummy driver.
 		message(WARNING "the SDL2 portlib has no orbis ${_sw} driver in it, so this build has no "
-		                "${_sw}: rebuild it with -DSDL_ORBIS_${_sw}=ON (PORTLIBS.md)")
+		                "${_sw}: rebuild it with -DSDL_ORBIS_${_sw}=ON (orbsdk doc-13)")
 	endif()
 endforeach()
 
@@ -91,7 +87,7 @@ endforeach()
 #
 # ⚠ AND OrbisMesa::GL MUST NOT BE LINKED A SECOND TIME HERE. It is one --start-group with
 # --whole-archive on a 36 MB ICD; a second pass over it is about a thousand duplicate-symbol errors
-# that read as a broken driver (PORTLIBS.md).
+# that read as a broken driver (orbsdk doc-13).
 find_package(OrbisMesa REQUIRED)
 
 
@@ -135,7 +131,7 @@ include_directories(${WORKSPACE_DIR}/Oxygen/lemonscript/source)
 include_directories(${WORKSPACE_DIR}/Oxygen/oxygenengine/source)
 include_directories(${WORKSPACE_DIR}/Oxygen/sonic3air/source)
 include_directories(${WORKSPACE_DIR}/Oxygen/sonic3air/source/external)
-# orbis-compat's headers are on every TU through the toolchain flags already, ps4_app.h among them.
+# orbsdk's sysroot headers are on every TU already, ps4_app.h among them.
 
 file(GLOB OGGVORBIS_SOURCES ${WORKSPACE_DIR}/framework/external/ogg-vorbis/libogg/src/*.c
 							${WORKSPACE_DIR}/framework/external/ogg-vorbis/libvorbis/lib/*.c)
@@ -189,55 +185,36 @@ add_library(oxygen STATIC ${OXYGEN_SOURCES})
 target_link_libraries(oxygen minizip rmxmedia rmxext_oggvorbis lemonscript oxygen_netcore)
 
 
-# ---------------------------------------------------------------- orbis-compat optional: log channel
+# ---------------------------------------------------------------- orbsdk runtime/ps4-app: log channel
 
-# ⚠ THE ps4-netlog TARGET IS GONE FROM orbis-compat/optional AS OF 2026-09-20, with the two files
-# it built from: the log is a file on /data now and nothing here links -lSceNet for it. The UDP
-# host and port were configure-time knobs of that target and had nowhere left to go - the
-# equivalent is ORBIS_APP_LOG in /data/orbis-env.txt, set on the console. Without this removal the
-# configure step dies on "Cannot specify compile definitions for target ps4-netlog", whatever else
-# it is asked to do.
-add_subdirectory("${ORBIS_COMPAT_DIR}/optional" ps4-common)
+# The log is klog and a file on /data; ORBIS_APP_LOG in /data/orbis-env.txt steers it on the console.
+add_subdirectory("${ORBSDK_ROOT}/runtime/ps4-app" ps4-common)
 
 
 # ---------------------------------------------------------------- Sonic3AIR
 
 file(GLOB_RECURSE SONIC3AIR_SOURCES ${WORKSPACE_DIR}/Oxygen/sonic3air/source/sonic3air/*.cpp)
-# ⚠ FIVE FILES LEFT THIS LIST ON 2026-09-18 and are now in orbis-compat, which every executable
-# links with --whole-archive: orbis_cxa_guard.c, orbis_thread_atexit.c, orbis_abort_report.c,
-# orbis_wchar32.c and orbis_cv_fix.cpp. Keeping them here as well would be a duplicate definition,
+# ⚠ FIVE FILES LEFT THIS LIST ON 2026-09-18 and are now orbsdk's (runtime/libc-fixes), which every
+# executable links with --whole-archive: orbis_cxa_guard.c, orbis_thread_atexit.c, orbis_abort_report.c
+# and orbis_wchar32.c; orbis_cv_fix.cpp is gone, libc++ 22 needs none. Keeping them here as well would be a duplicate definition,
 # not a belt-and-braces. Nothing about a 16-bit wchar_t or libc++abi's guards was this game's.
 #
 # The two that stay are the two that cannot move: orbis_preinit.c has to be the FIRST object of the
 # game on the link line, which an archive cannot arrange, and orbis_crash_handlers.cpp is four lines
-# of glue over orbis::installCrashHandlers(), which lives in the overlay already.
+# of glue over orbis::installCrashHandlers(), which lives in orbsdk's liborbis.
 set(PS4_ORBIS_SOURCES
 	${PS4_DIR}/orbis/orbis_preinit.c		# FIRST: its constructor is the first of the game's (.init_array is in link order)
 	${PS4_DIR}/orbis/orbis_crash_handlers.cpp)
 
 # ⚠ THE libc16 MACHINERY LEFT WITH orbis_wchar32.c. It extracted regcomp/regexec/vfscanf from the
 # SDK's libc.a and renamed their mbtowc/mbrtowc calls, because those members keep a 16-bit wchar_t
-# on their stack and the 32-bit replacements would write four bytes into it. orbis-compat builds
-# exactly those objects now (build/libc16/) and the toolchain file puts them on every executable's
+# on their stack and the 32-bit replacements would write four bytes into it. orbsdk builds
+# exactly those objects (the sysroot's lib/libc16/) and its toolchain puts them on every executable's
 # link line, so this game does not arrange it any more - and neither does the next port.
 
-# ⚠ NOT find_file(), AND THE REASON IS THE TOOLCHAIN FILE. ps4-openorbis.cmake sets
-# CMAKE_FIND_ROOT_PATH to the SDK with CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY, and find_file obeys
-# the INCLUDE mode - so it searched inside the sysroot only and could not see a script that lives
-# beside the build. It failed on a runner while passing locally, because the local check had no
-# toolchain file in it, which is a reproduction of the wrong thing.
-set(ORBIS_CHECK_WCHAR "")
-foreach(_cand "$ENV{ORBIS_KIT_DIR}/scripts/ps4" "${ORBIS_KIT_DIR}/scripts/ps4"
-              "$ENV{ORBIS_COMPAT_DIR}/scripts/ps4" "${ORBIS_COMPAT_DIR}/scripts/ps4")
-	if(_cand AND EXISTS "${_cand}/check-wchar-link.sh")
-		set(ORBIS_CHECK_WCHAR "${_cand}/check-wchar-link.sh")
-		break()
-	endif()
-endforeach()
-if(NOT ORBIS_CHECK_WCHAR)
-	message(FATAL_ERROR
-		"check-wchar-link.sh not found. Looked in ORBIS_KIT_DIR='$ENV{ORBIS_KIT_DIR}' and "
-		"ORBIS_COMPAT_DIR='$ENV{ORBIS_COMPAT_DIR}', under scripts/ps4/.")
+set(ORBIS_CHECK_WCHAR "${ORBSDK_ROOT}/tools/check-wchar-link.sh")
+if(NOT EXISTS "${ORBIS_CHECK_WCHAR}")
+	message(FATAL_ERROR "no ${ORBIS_CHECK_WCHAR}")
 endif()
 message(STATUS "PS4: wchar link guard ${ORBIS_CHECK_WCHAR}")
 
@@ -278,8 +255,6 @@ add_custom_command(TARGET Sonic3AIR POST_BUILD
 	VERBATIM)
 # Before the eboot exists: a 16-bit wchar_t libc member in the ELF must not become a package.
 add_custom_command(TARGET Sonic3AIR POST_BUILD
-	# The guard moved to the porting kit with the file it guards; ORBIS_KIT_DIR is exported by
-	# setup-orbis and by orbis-env.sh, and the overlay is the fallback for a pin older than the move.
 	COMMAND /bin/sh "${ORBIS_CHECK_WCHAR}" "${PS4_WHY_EXTRACT}"
 	VERBATIM
 	COMMENT "checking that no 16-bit wchar_t libc.a member was linked")
@@ -369,7 +344,7 @@ file(WRITE "${PS4_PKG_MANIFEST}.tmp" "${_manifest}\n")
 file(COPY_FILE "${PS4_PKG_MANIFEST}.tmp" "${PS4_PKG_MANIFEST}" ONLY_IF_DIFFERENT)
 file(REMOVE "${PS4_PKG_MANIFEST}.tmp")
 
-# The same steps ps4_create_pkg() (orbis-compat cmake/ps4-package.cmake) adds, but as a real custom
+# The same steps ps4_create_pkg() (orbsdk cmake/orbsdk/package.cmake) adds, but as a real custom
 # command + target (Sonic3AIR_pkg) instead of a POST_BUILD step of the executable: the pkg is rebuilt
 # when eboot.bin, the manifest, any packaged file or the icon changes - and only then. It goes through
 # make-pkg-manifest.sh so the file list does not have to fit into one shell argument.
@@ -398,7 +373,7 @@ if (PS4_BUILD_PKG)
 		endif()
 		add_custom_command(
 			OUTPUT "${_icon}"
-			COMMAND python3 "${PS4_PACKAGE_SCRIPT_DIR}/gen-icon0.py"
+			COMMAND python3 "${ORBSDK_TOOLS}/gen-icon0.py"
 			        --out "${_icon}" --title-id "${PS4_TITLE_ID}"
 			        $<$<BOOL:${_icon_depends}>:--source> $<$<BOOL:${_icon_depends}>:${PS4_ICON_SOURCE}>
 			DEPENDS ${_icon_depends}
@@ -415,7 +390,7 @@ if (PS4_BUILD_PKG)
 			OUTPUT "${PS4_PKG_FILE}"
 			BYPRODUCTS "${CMAKE_BINARY_DIR}/sonic3air/${PS4_TITLE_ID}.pkg"
 			COMMAND ${CMAKE_COMMAND} -E rm -f "${PS4_PKG_FILE}"
-			COMMAND "${PS4_DIR}/make-pkg-manifest.sh" "${PS4_PACKAGE_SCRIPT_DIR}/make-pkg.sh" "${PS4_PKG_MANIFEST}"
+			COMMAND "${PS4_DIR}/make-pkg-manifest.sh" "${ORBSDK_TOOLS}/make-pkg.sh" "${PS4_PKG_MANIFEST}"
 			        --eboot "${PS4_EBOOT}"
 			        --out-dir "${CMAKE_BINARY_DIR}/sonic3air"
 			        --title-id "${PS4_TITLE_ID}"
@@ -426,7 +401,7 @@ if (PS4_BUILD_PKG)
 			        --icon "${_icon}"
 			COMMAND /bin/sh -c "test -s \"$1\" || { echo \"!! make-pkg.sh produced no $1\" >&2; exit 1; }" sh "${PS4_PKG_FILE}"
 			DEPENDS "${PS4_EBOOT}" Sonic3AIR "${PS4_PKG_MANIFEST}" "${_icon}" ${PS4_PKG_EXTRA_SOURCES}
-			        "${PS4_DIR}/make-pkg-manifest.sh" "${PS4_DIR}/check-pkg-no-rom.sh" "${PS4_PACKAGE_SCRIPT_DIR}/make-pkg.sh"
+			        "${PS4_DIR}/make-pkg-manifest.sh" "${PS4_DIR}/check-pkg-no-rom.sh" "${ORBSDK_TOOLS}/make-pkg.sh"
 			VERBATIM
 			COMMENT "pkg: Sonic3AIR -> IV0000-${PS4_TITLE_ID}_00-${_label}.pkg")
 		add_custom_target(Sonic3AIR_pkg ALL DEPENDS "${PS4_PKG_FILE}")

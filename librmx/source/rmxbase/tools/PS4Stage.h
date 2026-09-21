@@ -10,7 +10,7 @@
 
 // Boot stage markers for the PlayStation 4 port.
 //  -> Each marker is one line "[sonic3air] S3AIR_STAGE <text>" in /data/orbis-sonic3air.log, which
-//     orbis-porting-kit/scripts/ps4/logs.sh fetches off the console. It was a UDP datagram to the dev
+//     orbsdk's tools/logs.sh fetches off the console. It was a UDP datagram to the dev
 //     host until 2026-09-20; a file needs no listener running and no second machine on the network.
 //  -> On every other platform the macro compiles to nothing (and PS4FrameTelemetry does not exist).
 //  -> Include this after "rmxbase.h" (it needs PLATFORM_PS4 to be decided already).

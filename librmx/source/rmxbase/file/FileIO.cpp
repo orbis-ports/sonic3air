@@ -146,7 +146,7 @@ namespace rmx
 		#elif defined(USE_UTF8_PATHS)
 
 		#if defined(PLATFORM_PS4)
-			// There is no working directory on PS4 (getcwd = ENOSYS). orbis-compat anchors relative paths for
+			// There is no working directory on PS4 (getcwd = ENOSYS). orbsdk anchors relative paths for
 			// open/stat/unlink/rename, but not for opendir, so do it here: relative means relative to /app0/
 			const std::string basePathUTF8 = (basePath.empty() || basePath[0] != L'/') ? ("/app0/" + std::string(*WString(basePath).toUTF8())) : std::string(*WString(basePath).toUTF8());
 		#else
@@ -698,7 +698,7 @@ namespace rmx
 	{
 	#if defined(PLATFORM_PS4)
 		// No working directory concept on PS4 (getcwd = ENOSYS, std::filesystem::current_path would throw);
-		// relative paths are anchored to the read-only package root /app0/ by orbis-compat
+		// relative paths are anchored to the read-only package root /app0/ by orbsdk
 		return L"/app0/";
 	#elif defined(USE_STD_FILESYSTEM)
 		return std_filesystem::current_path().wstring();

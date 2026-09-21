@@ -16,7 +16,7 @@
 #elif defined(PLATFORM_VITA)
 	#include <psp2/kernel/clib.h>
 #elif defined(PLATFORM_PS4)
-	#include <ps4_app.h>	// orbis-compat optional/ps4_app.cpp: a file on /data, klog for fatal lines
+	#include <ps4_app.h>	// orbsdk runtime/ps4-app: a file on /data, klog for fatal lines
 #endif
 
 #include <chrono>

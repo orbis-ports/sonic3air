@@ -5,11 +5,11 @@
  * pre-main crash is distinguishable from a process that never started at all.
  *
  * ⚠ WHY NOT constructor(101): clang emits prioritized constructors into .init_array.<N>, and
- * orbis-tls.ld only names the bare .init_array. lld would place the .101 section as an orphan AFTER
+ * the linker script only named the bare .init_array. lld would place the .101 section as an orphan AFTER
  * every unprioritized constructor - last, not first. So this is a plain constructor, and
  * CMakeLists.txt lists this file FIRST in the executable's sources: .init_array runs in link order,
  * which puts this ahead of every game/engine/SDL initializer (those come from later objects and from
- * archives). Only liborbis-compat.a and RADV (--whole-archive, earlier on the line) run before it.
+ * archives). Only orbsdk's corrections and RADV (--whole-archive, earlier on the line) run before it.
  *
  * klog (sceKernelDebugOutText) because it is synchronous and needs nothing initialised; one line, so
  * it costs one ~10 ms kernel call per launch.

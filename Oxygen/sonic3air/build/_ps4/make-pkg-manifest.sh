@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs orbis-compat's scripts/ps4/make-pkg.sh with one `--extra <src>:<targ>` per line of a manifest.
+# Runs orbsdk's tools/make-pkg.sh with one `--extra <src>:<targ>` per line of a manifest.
 #
 #   make-pkg-manifest.sh <make-pkg.sh> <manifest> [make-pkg.sh arguments...]
 #

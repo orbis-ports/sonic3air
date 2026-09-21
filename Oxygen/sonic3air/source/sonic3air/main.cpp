@@ -20,7 +20,7 @@
 #endif
 
 #if defined(PLATFORM_PS4)
-	#include <ps4_app.h>			// orbis-compat optional/: klog + /data log file, termination policy
+	#include <ps4_app.h>			// orbsdk runtime/ps4-app: klog + /data log file, termination policy
 	#include <orbis_paths.h>		// orbis_set_anchor_root
 	#include <orbis/SystemService.h>
 	#include "rmxbase/tools/PS4Stage.h"

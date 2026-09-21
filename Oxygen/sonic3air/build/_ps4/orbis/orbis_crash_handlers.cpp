@@ -1,8 +1,8 @@
-/* Sonic 3 A.I.R. PS4 port - installs orbis-compat's crash handlers.
+/* Sonic 3 A.I.R. PS4 port - installs orbsdk's crash handlers.
  *
  * Adapted from RetroArch ps4/orbis_crash_handlers.cpp (MIT, same maintainer). The RetroArch version
  * had to point orbis_log / orbis_log_fatal at its own ps4_log channel first; here ps4_app_init()
- * (orbis-compat optional/ps4_app.cpp) already registers both sinks - a file on /data for ordinary
+ * (orbsdk runtime/ps4-app/ps4_app.cpp) already registers both sinks - a file on /data for ordinary
  * lines, klog-first for fatal ones - so the only thing left to do is to install the handlers.
  *
  * ⚠ THAT ORDER IS NOT A PREFERENCE. sceKernelDebugOutText is synchronous and has returned by the
