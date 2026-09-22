@@ -258,7 +258,7 @@ add_custom_command(TARGET Sonic3AIR POST_BUILD
 	COMMAND /bin/sh "${ORBIS_CHECK_WCHAR}" "${PS4_WHY_EXTRACT}"
 	VERBATIM
 	COMMENT "checking that no 16-bit wchar_t libc.a member was linked")
-ps4_create_eboot(Sonic3AIR)
+orbis_create_eboot(Sonic3AIR)
 # BYPRODUCTS: tells the generator that the link step produces eboot.bin, so the pkg command below can
 # depend on the FILE (Ninja otherwise has no rule for it).
 add_custom_command(TARGET Sonic3AIR POST_BUILD
@@ -344,11 +344,11 @@ file(WRITE "${PS4_PKG_MANIFEST}.tmp" "${_manifest}\n")
 file(COPY_FILE "${PS4_PKG_MANIFEST}.tmp" "${PS4_PKG_MANIFEST}" ONLY_IF_DIFFERENT)
 file(REMOVE "${PS4_PKG_MANIFEST}.tmp")
 
-# The same steps ps4_create_pkg() (orbsdk cmake/orbsdk/package.cmake) adds, but as a real custom
+# The same steps orbis_create_pkg() (orbsdk cmake/orbsdk/package.cmake) adds, but as a real custom
 # command + target (Sonic3AIR_pkg) instead of a POST_BUILD step of the executable: the pkg is rebuilt
 # when eboot.bin, the manifest, any packaged file or the icon changes - and only then. It goes through
 # make-pkg-manifest.sh so the file list does not have to fit into one shell argument.
-if (PS4_BUILD_PKG)
+if (ORBIS_BUILD_PKG)
 	find_program(PS4_PKGTOOL NAMES PkgTool.Core PATHS "${OO_PS4_BINDIR}" NO_DEFAULT_PATH)
 	if (NOT PS4_PKGTOOL)
 		message(WARNING "PkgTool.Core not found in ${OO_PS4_BINDIR}; no .pkg, the ELF and eboot.bin still build.")
