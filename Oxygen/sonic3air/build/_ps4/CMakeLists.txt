@@ -327,9 +327,13 @@ file(REMOVE "${PS4_PKG_MANIFEST}.tmp")
 # when eboot.bin, the manifest, any packaged file or the icon changes - and only then. It goes through
 # make-pkg-manifest.sh so the file list does not have to fit into one shell argument.
 if (ORBIS_BUILD_PKG)
-	find_program(PS4_PKGTOOL NAMES PkgTool.Core PATHS "${OO_PS4_BINDIR}" NO_DEFAULT_PATH)
+	# The packaging tools are orbsdk's; cmake/orbsdk.cmake resolves the host subdirectory. It used to be
+	# OO_PS4_BINDIR, the predecessor SDK's variable, which orbsdk's toolchain file does not set: looking
+	# there found nothing and the .pkg target was never generated ("ninja: error: unknown target
+	# 'Sonic3AIR_pkg'"), after a warning alone at configure time.
+	find_program(PS4_PKGTOOL NAMES PkgTool.Core PATHS "${ORBSDK_OPENORBIS_BIN}" NO_DEFAULT_PATH)
 	if (NOT PS4_PKGTOOL)
-		message(WARNING "PkgTool.Core not found in ${OO_PS4_BINDIR}; no .pkg, the ELF and eboot.bin still build.")
+		message(WARNING "PkgTool.Core not found in ${ORBSDK_OPENORBIS_BIN}; no .pkg, the ELF and eboot.bin still build.")
 	else()
 		# icon0.png: the game's own 512x512 app icon, flattened onto white because the console wants it opaque.
 		# Falls back to the generated placeholder when ImageMagick is missing or the conversion fails.
