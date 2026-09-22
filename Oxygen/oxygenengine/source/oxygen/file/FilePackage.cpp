@@ -9,6 +9,9 @@
 #include "oxygen/pch.h"
 #include "oxygen/file/FilePackage.h"
 #include "oxygen/helper/Utils.h"
+#if defined(PLATFORM_PS4)
+	#include "rmxbase/tools/PS4Stage.h"
+#endif
 
 
 bool FilePackage::loadPackage(std::wstring_view packageFilename, std::map<std::wstring, PackedFile>& outPackedFiles, bool forceLoadAll, bool showErrors)
@@ -16,10 +19,20 @@ bool FilePackage::loadPackage(std::wstring_view packageFilename, std::map<std::w
 	// Try to load the package
 	InputStream* inputStream = FTX::FileSystem->createInputStream(packageFilename);
 	if (nullptr == inputStream)
+	{
+	#if defined(PLATFORM_PS4)
+		// The file exists (the caller checked) but could not be opened for reading
+		PS4_STAGE("pkg load '%s': createInputStream = null", WString(packageFilename).toStdString().c_str());
+	#endif
 		return false;
+	}
 
 	if (!loadPackageInternal(*inputStream, packageFilename, outPackedFiles, showErrors))
 	{
+	#if defined(PLATFORM_PS4)
+		// Opened, but the signature, format version or table of contents did not read back
+		PS4_STAGE("pkg load '%s': header/TOC rejected", WString(packageFilename).toStdString().c_str());
+	#endif
 		delete inputStream;
 		return false;
 	}

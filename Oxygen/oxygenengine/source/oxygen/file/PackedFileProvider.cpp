@@ -130,10 +130,17 @@ PackedFileProvider* PackedFileProvider::createPackedFileProvider(std::wstring_vi
 	PackedFileProvider* provider = new PackedFileProvider(packageFilename, PackedFileProvider::CacheType::NO_CACHING);
 	if (provider->isLoaded())
 	{
+	#if defined(PLATFORM_PS4)
+		PS4_STAGE("pkg try '%s': loaded", WString(packageFilename).toStdString().c_str());
+	#endif
 		return provider;
 	}
 	else
 	{
+	#if defined(PLATFORM_PS4)
+		// The file is there and was still rejected; FilePackage::loadPackage says which step failed
+		PS4_STAGE("pkg try '%s': exists but NOT loaded", WString(packageFilename).toStdString().c_str());
+	#endif
 		// Oops, could not load package file
 		delete provider;
 		return nullptr;

@@ -11,10 +11,28 @@
 #if defined(PLATFORM_WINDOWS)
 	#include <share.h>		// For _SH_DENYNO and _SH_DENYWR
 #endif
+#if defined(PLATFORM_PS4)
+	#include "rmxbase/tools/PS4Stage.h"
+	#include <cerrno>
+#endif
 
 
 namespace
 {
+#if defined(PLATFORM_PS4)
+	// The counterpart of FileIO.cpp's "miss" line, for the open path: the UTF-8 bytes that reach
+	// fopen, the mode, and errno. FileIO::exists answering yes while this fails is the interesting
+	// case, because the two calls then disagree about the same path. Capped, a klog line costs ~10 ms.
+	void ps4ReportFailedFopen(const char* utf8Path, const char* mode, int fopenErrno)
+	{
+		static int remainingLines = 24;
+		if (remainingLines <= 0)
+			return;
+		--remainingLines;
+		PS4_STAGE("fopen '%s' mode=%s FAILED errno=%d", utf8Path, mode, fopenErrno);
+	}
+#endif
+
 	const char* getModeString(uint32 flags)
 	{
 		switch (flags & 0x0f)
@@ -101,13 +119,21 @@ bool FileHandle::open(const WString& filename, uint32 flags)
 #if defined(PLATFORM_WINDOWS)
 	mFile = _wfsopen(*filename, ::getModeStringW(flags), isWrite ? _SH_DENYWR : _SH_DENYNO);	// Allow shared file reading
 #elif defined(USE_UTF8_PATHS)
-	mFile = fopen(*filename.toUTF8(), ::getModeString(flags));
+	const String utf8Path = filename.toUTF8();
+	errno = 0;
+	mFile = fopen(*utf8Path, ::getModeString(flags));
+	const int fopenErrno = errno;
 #else
 	mFile = fopen(*filename.toString(), ::getModeString(flags));
 #endif
 
 	if (nullptr == mFile)
+	{
+	#if defined(PLATFORM_PS4)
+		::ps4ReportFailedFopen(*utf8Path, ::getModeString(flags), fopenErrno);
+	#endif
 		return false;
+	}
 
 	mFilename = filename;
 	mFileSize = -1;
