@@ -23,6 +23,7 @@
 	// Use POSIX sockets
 	#include <sys/socket.h>
 	#include <sys/select.h>
+	#include <netinet/in.h>	// sockaddr_in / sockaddr_in6; glibc and musl pull them in through arpa/inet.h, FreeBSD does not
 	#include <arpa/inet.h>
 	#include <netdb.h>  // Needed for getaddrinfo() and freeaddrinfo()
 	#include <unistd.h> // Needed for close()
