@@ -1,8 +1,8 @@
 /* The first line this process writes, before any C++ static initializer of the game runs.
  *
- * ⚠ WHY: the wchar_t crash (orbis_wchar32.c) happened in a static initializer - before main(), before
- * ps4_app_init() and any log file - and klog showed only a fatal signal. With this line in klog a
- * pre-main crash is distinguishable from a process that never started at all.
+ * ⚠ WHY: a crash in a static initializer happens before main(), before ps4_app_init() and any log
+ * file, and klog shows only a fatal signal. With this line in klog a pre-main crash is
+ * distinguishable from a process that never started at all.
  *
  * ⚠ WHY NOT constructor(101): clang emits prioritized constructors into .init_array.<N>, and
  * the linker script only named the bare .init_array. lld would place the .101 section as an orphan AFTER

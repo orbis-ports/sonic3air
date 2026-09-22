@@ -9,7 +9,7 @@
 #     three orbis drivers, and its exported target brings Mesa's EGL/GLES/gallium archive group with
 #     it. framework/external/sdl/ is the HOST build's SDL.
 #   * No ImGui, Discord, curl, OxygenApp or server. No find_package(OpenGL/CURL/Threads), no stdc++fs:
-#     std::filesystem is in orbsdk's libc++.a, pthreads are in the SDK's libc.a.
+#     std::filesystem is in orbsdk's libc++.a, pthreads are in the sysroot's libc.a.
 #   * GL: there is no libGL.a. Desktop GL is reached through Mesa's EGL (platform orbis) + zink + RADV,
 #     statically linked, and GLEW resolves every gl* entry point with eglGetProcAddress (GLEW_EGL).
 #   * The executable also carries orbsdk's log channel (runtime/ps4-app: klog and a file on /data)
@@ -98,7 +98,7 @@ get_filename_component(WORKSPACE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." A
 set(PS4_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_compile_options(-Wno-unused-function -Wno-unused-command-line-argument)
-# Clang 22 against the SDK's libc++ 11 and a decade-old code base: keep the noise down so real errors
+# Clang 22 against orbsdk's libc++ 22 and a decade-old code base: keep the noise down so real errors
 # are visible. None of these change code generation.
 add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-declarations>
                     $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-builtins>
@@ -141,7 +141,7 @@ file(GLOB MINIZIP_SOURCES ${ZLIB_SRC_DIR}/contrib/minizip/ioapi.c
 						  ${ZLIB_SRC_DIR}/contrib/minizip/unzip.c
 						  ${ZLIB_SRC_DIR}/contrib/minizip/zip.c)
 add_library(minizip STATIC ${MINIZIP_SOURCES})
-# musl has no fopen64 family; minizip's ioapi.c uses the plain calls with this.
+# The libc has no fopen64 family; minizip's ioapi.c uses the plain calls with this.
 target_compile_definitions(minizip PRIVATE USE_FILE32API=1)
 target_link_libraries(minizip zlibstatic)
 
@@ -194,10 +194,8 @@ add_subdirectory("${ORBSDK_ROOT}/runtime/ps4-app" ps4-common)
 # ---------------------------------------------------------------- Sonic3AIR
 
 file(GLOB_RECURSE SONIC3AIR_SOURCES ${WORKSPACE_DIR}/Oxygen/sonic3air/source/sonic3air/*.cpp)
-# ⚠ FIVE FILES LEFT THIS LIST ON 2026-09-18 and are now orbsdk's (runtime/libc-fixes), which every
-# executable links with --whole-archive: orbis_cxa_guard.c, orbis_thread_atexit.c, orbis_abort_report.c
-# and orbis_wchar32.c; orbis_cv_fix.cpp is gone, libc++ 22 needs none. Keeping them here as well would be a duplicate definition,
-# not a belt-and-braces. Nothing about a 16-bit wchar_t or libc++abi's guards was this game's.
+# ⚠ THE C RUNTIME CORRECTIONS ARE orbsdk's (runtime/libc-fixes), which every executable links with
+# --whole-archive. Keeping a copy here as well would be a duplicate definition, not a belt-and-braces.
 #
 # The two that stay are the two that cannot move: orbis_preinit.c has to be the FIRST object of the
 # game on the link line, which an archive cannot arrange, and orbis_crash_handlers.cpp is four lines
@@ -205,18 +203,6 @@ file(GLOB_RECURSE SONIC3AIR_SOURCES ${WORKSPACE_DIR}/Oxygen/sonic3air/source/son
 set(PS4_ORBIS_SOURCES
 	${PS4_DIR}/orbis/orbis_preinit.c		# FIRST: its constructor is the first of the game's (.init_array is in link order)
 	${PS4_DIR}/orbis/orbis_crash_handlers.cpp)
-
-# ⚠ THE libc16 MACHINERY LEFT WITH orbis_wchar32.c. It extracted regcomp/regexec/vfscanf from the
-# SDK's libc.a and renamed their mbtowc/mbrtowc calls, because those members keep a 16-bit wchar_t
-# on their stack and the 32-bit replacements would write four bytes into it. orbsdk builds
-# exactly those objects (the sysroot's lib/libc16/) and its toolchain puts them on every executable's
-# link line, so this game does not arrange it any more - and neither does the next port.
-
-set(ORBIS_CHECK_WCHAR "${ORBSDK_ROOT}/tools/check-wchar-link.sh")
-if(NOT EXISTS "${ORBIS_CHECK_WCHAR}")
-	message(FATAL_ERROR "no ${ORBIS_CHECK_WCHAR}")
-endif()
-message(STATUS "PS4: wchar link guard ${ORBIS_CHECK_WCHAR}")
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sonic3air")
 add_executable(Sonic3AIR ${PS4_ORBIS_SOURCES} ${SONIC3AIR_SOURCES})
@@ -233,9 +219,6 @@ target_link_libraries(Sonic3AIR oxygen ps4-app)
 # mesa-ps4's build-support/orbis/tools/gllinkprobe.sh. Every one of those reasons still holds; they
 # are now OrbisMesa::GL's INTERFACE_LINK_LIBRARIES, and SDL2::SDL2 appends that target to its own
 # link interface, so the group arrives here through rmxmedia without this file naming Mesa at all.
-# Records which archive member was extracted for which symbol; check-wchar-link.sh reads it (POST_BUILD).
-set(PS4_WHY_EXTRACT "${CMAKE_BINARY_DIR}/Sonic3AIR.why-extract.txt")
-target_link_options(Sonic3AIR PRIVATE "-Wl,--why-extract=${PS4_WHY_EXTRACT}")
 
 # The import stubs that are this game's own. -lScePad, -lSceAudioOut, -lSceUserService,
 # -lSceSystemService, -lSceVideoOut and -lSceGnmDriver are NOT here: each SDL driver and Mesa's ICD
@@ -253,11 +236,6 @@ set(PS4_EBOOT "${CMAKE_BINARY_DIR}/sonic3air/eboot.bin")		# == $<TARGET_FILE_DIR
 add_custom_command(TARGET Sonic3AIR POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:Sonic3AIR>/eboot.bin"
 	VERBATIM)
-# Before the eboot exists: a 16-bit wchar_t libc member in the ELF must not become a package.
-add_custom_command(TARGET Sonic3AIR POST_BUILD
-	COMMAND /bin/sh "${ORBIS_CHECK_WCHAR}" "${PS4_WHY_EXTRACT}"
-	VERBATIM
-	COMMENT "checking that no 16-bit wchar_t libc.a member was linked")
 orbis_create_eboot(Sonic3AIR)
 # BYPRODUCTS: tells the generator that the link step produces eboot.bin, so the pkg command below can
 # depend on the FILE (Ninja otherwise has no rule for it).

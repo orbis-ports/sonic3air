@@ -15,7 +15,7 @@
  * say so, and a later "fatal: signal" line would go nowhere either.
  *
  * ⚠ AND IT DOES NOT REPLACE orbis_abort_report.c, which catches a different class entirely:
- * abort_message() and __assert_fail() are CALLS a dying library makes on purpose, not signals.
+ * abort_message() and __assert() are CALLS a dying library makes on purpose, not signals.
  *
  * SPDX-License-Identifier: MIT
  */
