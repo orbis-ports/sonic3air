@@ -37,6 +37,12 @@
 #if defined(PLATFORM_WEB)
 	#include <emscripten.h>
 #endif
+#if defined(PLATFORM_PS4)
+	#include "rmxbase/tools/PS4Stage.h"
+	#include <cerrno>
+	#include <fcntl.h>
+	#include <unistd.h>
+#endif
 
 
 namespace rmx
@@ -251,6 +257,37 @@ namespace rmx
 		static FileNameCharacterValidityLookup mFileNameCharacterValidityLookup(false);
 		static FileNameCharacterValidityLookup mFilePathCharacterValidityLookup(true);
 
+	#if defined(PLATFORM_PS4)
+		// Why a path std::filesystem did not find was not found. std_filesystem::path holds the NARROW
+		// bytes on this platform, so fspath.string() is exactly what reaches the C library; w= and b=
+		// are the wide and byte lengths, so a wide-to-narrow conversion that dropped characters shows
+		// up as b < w. stat is the call std_filesystem::exists itself makes, open is a second opinion:
+		// stat failing while open succeeds is a stat problem, both ENOENT is a genuinely absent file,
+		// and EINVAL is a path that never got anchored. Capped, because a klog line costs ~10 ms.
+		void ps4DiagnoseMissingPath(const std_filesystem::path& fspath, size_t wideLength, const std::error_code& errorCode)
+		{
+			static int remainingLines = 24;
+			if (remainingLines <= 0)
+				return;
+			--remainingLines;
+
+			const std::string narrowPath = fspath.string();
+			struct stat statBuffer;
+			errno = 0;
+			const int statResult = ::stat(narrowPath.c_str(), &statBuffer);
+			const int statErrno = errno;
+			errno = 0;
+			const int fd = ::open(narrowPath.c_str(), O_RDONLY);
+			const int openErrno = errno;
+			if (fd >= 0)
+				::close(fd);
+
+			PS4_STAGE("miss '%s' w=%zu b=%zu ec=%d stat=%d/%d open=%d/%d",
+					  narrowPath.c_str(), wideLength, narrowPath.size(), errorCode.value(),
+					  statResult, statErrno, fd, openErrno);
+		}
+	#endif
+
 	}
 
 
@@ -262,7 +299,10 @@ namespace rmx
 		// Non-throwing overload: the console's stat can fail with errors other than ENOENT (e.g. EINVAL
 		// for relative paths before anchoring, EACCES outside the sandbox), which would throw here
 		std::error_code errorCode;
-		return std_filesystem::exists(fspath, errorCode);
+		const bool result = std_filesystem::exists(fspath, errorCode);
+		if (!result)
+			ps4DiagnoseMissingPath(fspath, path.size(), errorCode);
+		return result;
 	#else
 		return std_filesystem::exists(fspath);
 	#endif

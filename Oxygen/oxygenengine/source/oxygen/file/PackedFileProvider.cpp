@@ -10,6 +10,9 @@
 #include "oxygen/file/PackedFileProvider.h"
 #include "oxygen/file/FileStructureTree.h"
 #include "oxygen/helper/Logging.h"
+#if defined(PLATFORM_PS4)
+	#include "rmxbase/tools/PS4Stage.h"
+#endif
 
 
 struct PackedFileProvDetail
@@ -114,7 +117,15 @@ struct PackedFileProvider::Internal
 PackedFileProvider* PackedFileProvider::createPackedFileProvider(std::wstring_view packageFilename)
 {
 	if (!FTX::FileSystem->exists(packageFilename))
+	{
+	#if defined(PLATFORM_PS4)
+		// Which of the two stages said no. A "miss" line from FileIO::exists right after this one means
+		// the C library was reached and answered; no "miss" line means no mount point matched the path,
+		// so nothing was ever stat'ed.
+		PS4_STAGE("pkg try '%s': FileSystem->exists = false", WString(packageFilename).toStdString().c_str());
+	#endif
 		return nullptr;
+	}
 
 	PackedFileProvider* provider = new PackedFileProvider(packageFilename, PackedFileProvider::CacheType::NO_CACHING);
 	if (provider->isLoaded())
