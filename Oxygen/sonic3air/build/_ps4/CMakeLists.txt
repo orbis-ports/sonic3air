@@ -397,7 +397,7 @@ if (ORBIS_BUILD_PKG)
 			        --title "${PS4_TITLE}"
 			        --version "01.00"
 			        --content-label "${PS4_CONTENT_LABEL}"
-			        --sdk "${OO_PS4_TOOLCHAIN}"
+			        --sdk "${ORBSDK_OPENORBIS}"
 			        --icon "${_icon}"
 			COMMAND /bin/sh -c "test -s \"$1\" || { echo \"!! make-pkg.sh produced no $1\" >&2; exit 1; }" sh "${PS4_PKG_FILE}"
 			DEPENDS "${PS4_EBOOT}" Sonic3AIR "${PS4_PKG_MANIFEST}" "${_icon}" ${PS4_PKG_EXTRA_SOURCES}
